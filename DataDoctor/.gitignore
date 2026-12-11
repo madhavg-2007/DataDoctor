@@ -1,0 +1,18 @@
+# Java
+java-backend/target/
+java-backend/.idea/
+*.iml
+# Python
+python-service/.venv/
+python-service/__pycache__/
+.pytest_cache/
+*.py[cod]
+python-service/.env
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+# General
+.env
+.DS_Store
+*.log
