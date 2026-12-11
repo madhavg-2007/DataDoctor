@@ -1,0 +1,21 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: datadoctor-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ChangeThisRootPassword
+      MYSQL_DATABASE: datadoctor
+      MYSQL_USER: datadoctor_user
+      MYSQL_PASSWORD: ChangeThisAppPassword
+    ports:
+      - "3306:3306"
+    volumes:
+      - datadoctor_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-pChangeThisRootPassword"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+volumes:
+  datadoctor_mysql_data:
