@@ -1,221 +1,133 @@
 # 🩺 DataDoctor
 ### AI-Assisted Data Quality & Cleaning Platform
 
-**Transform messy datasets into meaningful insights.**
+DataDoctor is a full-stack data profiling workspace. Upload a CSV, inspect missing values, duplicate rows and basic email validity, and review a weighted quality score. The app includes account registration/login and keeps each user's analysis history isolated.
 
-DataDoctor is a full-stack data quality and profiling platform that helps users identify data issues, understand dataset quality, and discover actionable improvement opportunities.
+## Technology
+- **Frontend:** React 18, Vite, JavaScript, CSS
+- **API:** Java 17+, Spring Boot 3.4, Spring Security, JWT
+- **Processing:** Python 3.12, FastAPI, Pandas, NumPy
+- **Database:** MySQL 8
 
-It combines React, Java Spring Boot, Python FastAPI, Pandas, and MySQL to provide an integrated dataset analysis workflow.
+## Features
+- CSV upload (20 MB limit in the starter configuration)
+- Dataset profiling: row/column counts, missing cells, duplicate rows
+- Basic email-like value validation
+- Quality score: 40% completeness + 30% uniqueness + 30% validity
+- Actionable issue suggestions
+- Registration/login with BCrypt password hashing and JWT
+- Per-account dataset history; users cannot see other users' analyses
+- Original uploads are processed in memory and are not overwritten
 
----
+> Validity currently checks only columns whose names contain `email`. If there are no such columns, validity defaults to 100 and is explicitly marked as not proof of validity.
 
-## ✨ Key Features
-
-- **CSV Dataset Upload** – Upload datasets through an interactive React interface.
-- **Data Profiling** – Analyze dataset dimensions, columns, and missing values.
-- **Missing Value Detection** – Identify incomplete records and columns.
-- **Duplicate Detection** – Find duplicate rows in uploaded datasets.
-- **Email Validation** – Detect invalid email-like values.
-- **Quality Score** – Calculate an overall dataset quality score using weighted metrics.
-- **Actionable Suggestions** – Highlight detected data quality issues.
-- **Dataset History** – Store and retrieve previous analysis results.
-
-## 🛠️ Technology Stack
-
-| Component | Technology |
-|---|---|
-| Frontend | React, Vite, JavaScript, CSS |
-| Main Backend | Java 17+, Spring Boot 3.4 |
-| Processing Service | Python 3.12, FastAPI |
-| Data Processing | Pandas, NumPy |
-| Database | MySQL 8 |
-| Build Tools | Maven, npm, pip |
-| Development | VS Code, MySQL Workbench |
-
-## 🏗️ System Architecture
-
-DataDoctor follows a service-oriented architecture where Spring Boot manages application APIs and database operations, while Python handles data processing.
-
+## Architecture
 ```mermaid
 flowchart TD
-    U[User] --> F[React Frontend]
-    F --> J[Spring Boot REST API]
-    J --> P[Python FastAPI Service]
-    P --> D[Pandas and NumPy]
-    D --> P
-    P --> J
-    J --> M[(MySQL Database)]
-    J --> F
-    F --> R[Analysis Results and History]
+  U[User] --> F[React Frontend]
+  F -->|JWT authenticated API| J[Spring Boot]
+  J -->|private internal request| P[FastAPI Processing Service]
+  P --> D[Pandas Profiling]
+  D --> P --> J
+  J --> M[(MySQL)]
 ```
+The browser communicates only with Spring Boot. Keep the Python service private in production.
 
-### Service Responsibilities
-
-- **React:** User interface, CSV uploads, and analysis results.
-- **Spring Boot:** REST APIs, request orchestration, and database persistence.
-- **Python FastAPI:** Dataset profiling and quality analysis.
-- **MySQL:** Dataset metadata and analysis profile storage.
-
-The browser communicates with Spring Boot only. Python is an internal processing service.
-
-## 📊 Data Quality Scoring
-
-The current quality score uses three weighted dimensions:
-
-| Dimension | Weight |
-|---|---:|
-| Completeness | 40% |
-| Uniqueness | 30% |
-| Validity | 30% |
-
-**Formula:**
-
-`Quality Score = (Completeness × 0.40) + (Uniqueness × 0.30) + (Validity × 0.30)`
-
-**Current validation scope:** The validity dimension currently checks basic email-like values in columns whose names contain "email". Other validity rules are not yet evaluated.
-
-## 📁 Project Structure
-
+## Project layout
 ```text
 DataDoctor/
-│
 ├── frontend/
-│   ├── src/
-│   ├── package.json
-│   └── vite.config.js
-│
 ├── java-backend/
-│   ├── src/
-│   │   ├── main/
-│   │   └── test/
-│   └── pom.xml
-│
 ├── python-service/
-│   ├── app/
-│   ├── tests/
-│   └── requirements.txt
-│
 ├── docs/
-│   ├── ARCHITECTURE.md
-│   ├── QUALITY_SCORE.md
-│   └── ROADMAP.md
-│
 ├── docker-compose.yml
-├── sample-data.csv
-├── .gitignore
-└── README.md
+└── sample-data.csv
 ```
 
-## ⚙️ Getting Started
-
-### Prerequisites
-
-Install the following:
-
+## Prerequisites
 - JDK 17 or newer
 - Python 3.12
-- Node.js 20 LTS or newer
-- npm
-- MySQL 8 or Docker Desktop
-- Maven
+- Node.js 20+ and npm
+- MySQL 8
+- Maven (or use your installed Maven wrapper if present)
 
-### 1. Clone the Repository
+## Setup (Windows PowerShell)
 
-```bash
-git clone https://github.com/madhavg-2007/DataDoctor.git
-cd DataDoctor
-```
-
-### 2. Configure MySQL
-
-Create the database:
-
+### 1. Database
+In MySQL Workbench:
 ```sql
-CREATE DATABASE datadoctor
-CHARACTER SET utf8mb4
-COLLATE utf8mb4_unicode_ci;
+CREATE DATABASE datadoctor CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 ```
+The backend uses `spring.jpa.hibernate.ddl-auto=update` for local development.
 
-Alternatively, if Docker Desktop is configured:
-
-```powershell
-docker compose up -d mysql
-```
-
-### 3. Start Python Processing Service
-
-Open terminal 1:
-
+### 2. Python processing service
 ```powershell
 cd python-service
-
 py -3.12 -m venv .venv
-
 .\.venv\Scripts\Activate.ps1
-
 python -m pip install --upgrade pip
-
 pip install -r requirements.txt
-
-uvicorn app.main:app --reload --port 8001
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8001
 ```
+Docs: http://127.0.0.1:8001/docs
 
-Python API documentation:
-
-http://127.0.0.1:8001/docs
-
-### 4. Start Java Spring Boot Backend
-
-Open terminal 2:
-
+### 3. Java backend
+Open a second terminal:
 ```powershell
 cd java-backend
-```
-
-Set your database and processing service environment variables:
-
-```powershell
-$env:DB_URL="jdbc:mysql://localhost:3306/datadoctor?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
-
+$env:DB_URL="jdbc:mysql://127.0.0.1:3306/datadoctor?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
 $env:DB_USERNAME="YOUR_MYSQL_USERNAME"
-
-$env:DB_PASSWORD="YOUR_MYSQL_PASSWORD"
-
-$env:PROCESSING_SERVICE_URL="http://localhost:8001"
+$env:DB_PASSWORD="ENTER_YOUR_PASSWORD_LOCALLY"
+$env:PROCESSING_SERVICE_URL="http://127.0.0.1:8001"
+$env:JWT_SECRET="REPLACE_WITH_A_RANDOM_SECRET_AT_LEAST_32_CHARACTERS_LONG"
 ```
-
-Start the application:
-
+Use your Maven command, for example:
 ```powershell
 mvn spring-boot:run
 ```
+If Maven is not on PATH, use the full path to your local `mvn.cmd`. Do not paste real database passwords or JWT secrets into source control or chat.
 
-Java API:
+Health endpoint: http://localhost:8080/api/health
 
-http://localhost:8080
-
-Health endpoint:
-
-http://localhost:8080/api/health
-
-### 5. Start React Frontend
-
-Open terminal 3:
-
+### 4. React frontend
+Open a third terminal:
 ```powershell
 cd frontend
-
 npm install
-
 npm run dev
 ```
+Open the Vite URL shown in the terminal (commonly http://localhost:5173).
 
-Open the Vite URL displayed in the terminal, normally:
+## First use
+1. Create an account in the DataDoctor UI.
+2. Sign in.
+3. Upload `sample-data.csv`.
+4. Review the score and findings.
+5. Sign out and create a second test account to verify that analysis history is account-specific.
 
-http://localhost:5173
+## API endpoints
+| Method | Endpoint | Auth |
+|---|---|---|
+| GET | `/api/health` | No |
+| POST | `/api/auth/register` | No |
+| POST | `/api/auth/login` | No |
+| POST | `/api/datasets/analyze` | JWT |
+| GET | `/api/datasets` | JWT |
 
-## 🔄 Application Workflow
+Registration body: `{"name":"Demo User","email":"demo@example.com","password":"AtLeast8Chars"}`
+Login body: `{"email":"demo@example.com","password":"AtLeast8Chars"}`
 
-1. The user uploads a CSV dataset through React.
-2. React sends the file to the Spring Boot REST API.
-3. Spring
+## Data migration note
+Existing dataset rows are retained. The new `user_id` relationship is nullable so existing rows remain unassigned. They are not automatically assigned to the first account or shown in a user's history.
+
+## Security notes
+See [docs/SECURITY.md](docs/SECURITY.md). The default JWT secret is for local development only. Configure a unique secret and keep the Python processing service private before deployment.
+
+## Current limitations
+- CSV only; XLSX support is not included yet.
+- No password reset, email verification or role-based admin console.
+- Cleaning is not yet applied: the platform reports issues and suggestions but does not modify source files.
+- Production deployment hardening and full multi-user integration test coverage remain future milestones.
+
+## License
+Add a license file before distributing this project publicly.
