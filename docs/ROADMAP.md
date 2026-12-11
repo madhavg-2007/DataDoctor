@@ -1,19 +1,17 @@
-# Product roadmap
+# Roadmap
 
-- [x] React upload interface
-- [x] Spring Boot main API
-- [x] Python profiling service
-- [x] MySQL dataset metadata persistence
-- [x] Missing-value and duplicate detection
-- [x] Basic email-like validity check
-- [ ] Spring Security + JWT registration/login
-- [ ] Per-user dataset ownership and authorization tests
-- [ ] User approval before applying each cleaning operation
-- [ ] Preserve immutable originals and create cleaned copies
-- [ ] Cleaning audit log with before/after counts
-- [ ] CSV and XLSX export
-- [ ] XLSX upload support
-- [ ] Type/date/category validation and anomaly detection
-- [ ] Dashboard charts, pagination and search
-- [ ] Dockerfiles for all services and CI pipeline
-- [ ] Deployment, screenshots and demo dataset
+## Implemented in this release
+- CSV upload and profiling through React, Spring Boot, FastAPI, Pandas and MySQL.
+- Dataset analysis history.
+- Email/password registration and login.
+- BCrypt password hashing and signed JWT authentication.
+- Per-account dataset history isolation. Legacy unowned records are preserved and remain unassigned.
+
+## Next milestones
+1. Add user profile and token-expiry handling in the UI.
+2. Add preview-first cleaning recommendations and explicit user approval.
+3. Save cleaned outputs as new immutable dataset versions; never overwrite source uploads.
+4. Add audit events for cleaning decisions and exports.
+5. Add CSV export and stronger column-level validity rules.
+6. Add integration tests for authentication, authorization and cross-user isolation.
+7. Add deployment hardening: private Python service network, HTTPS, rate limiting, secure cookie strategy, secrets manager and observability.

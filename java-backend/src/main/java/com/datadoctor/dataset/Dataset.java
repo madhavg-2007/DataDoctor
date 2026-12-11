@@ -1,10 +1,11 @@
 package com.datadoctor.dataset;
 
+import com.datadoctor.user.User;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "datasets")
+@Table(name = "datasets", indexes = @Index(name = "idx_datasets_user_created", columnList = "user_id, created_at"))
 public class Dataset {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -16,21 +17,25 @@ public class Dataset {
     private Integer columnCount;
     @Column(nullable = false)
     private Double qualityScore;
-    @Lob
-    @Column(columnDefinition = "LONGTEXT")
+    @Lob @Column(columnDefinition = "LONGTEXT")
     private String profileJson;
     @Column(nullable = false)
     private LocalDateTime createdAt;
 
-    protected Dataset() {}
+    // Nullable to preserve legacy rows without assigning them to a new account.
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id", foreignKey = @ForeignKey(name = "fk_datasets_user"))
+    private User owner;
 
+    protected Dataset() {}
     public Dataset(String originalFilename, Integer rowCount, Integer columnCount,
-                   Double qualityScore, String profileJson) {
+                   Double qualityScore, String profileJson, User owner) {
         this.originalFilename = originalFilename;
         this.rowCount = rowCount;
         this.columnCount = columnCount;
         this.qualityScore = qualityScore;
         this.profileJson = profileJson;
+        this.owner = owner;
         this.createdAt = LocalDateTime.now();
     }
     public Long getId() { return id; }
