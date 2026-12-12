@@ -1,17 +1,18 @@
 # Roadmap
 
 ## Implemented in this release
-- CSV upload and profiling through React, Spring Boot, FastAPI, Pandas and MySQL.
-- Dataset analysis history.
-- Email/password registration and login.
-- BCrypt password hashing and signed JWT authentication.
-- Per-account dataset history isolation. Legacy unowned records are preserved and remain unassigned.
+- CSV and XLSX upload and profiling through React, Spring Boot, FastAPI, Pandas and MySQL.
+- Dataset analysis history scoped to the authenticated account.
+- Registration/login, BCrypt password hashing and signed JWT authentication.
+- Non-destructive cleaning preview for exact duplicate removal and missing-value strategies.
+- Explicit cleaned CSV/XLSX export; source uploads remain unchanged.
+- Ownership checks on preview and export routes.
+- Docker Compose baseline for MySQL, Java API, private Python processing and React/Nginx frontend.
 
-## Next milestones
-1. Add user profile and token-expiry handling in the UI.
-2. Add preview-first cleaning recommendations and explicit user approval.
-3. Save cleaned outputs as new immutable dataset versions; never overwrite source uploads.
-4. Add audit events for cleaning decisions and exports.
-5. Add CSV export and stronger column-level validity rules.
-6. Add integration tests for authentication, authorization and cross-user isolation.
-7. Add deployment hardening: private Python service network, HTTPS, rate limiting, secure cookie strategy, secrets manager and observability.
+## Recommended next milestones
+1. Add automated Java integration tests for login, authenticated upload, preview/export, and cross-account denial.
+2. Persist cleaning decisions and export events as immutable audit records.
+3. Add saved cleaning recipes, per-column strategies and richer preview pagination.
+4. Add token-expiry UX, password reset, email verification, rate limiting and MFA if required.
+5. Add stronger domain-specific validity rules and configurable quality-score weights.
+6. Harden deployment with HTTPS, reverse proxy, secret manager, automated backups, monitoring, malware scanning and retention controls.

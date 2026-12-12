@@ -121,3 +121,43 @@ def test_cleaning_preview_rejects_non_csv():
     )
 
     assert response.status_code == 400
+
+
+def test_xlsx_analysis_and_export_round_trip():
+    import pandas as pd
+    from io import BytesIO
+
+    source = BytesIO()
+    pd.DataFrame({"name": ["Ada", "Ada", "Bob"], "age": [25, 25, None]}).to_excel(source, index=False)
+    payload = source.getvalue()
+
+    analyzed = client.post(
+        "/internal/analyze",
+        files={"file": ("sample.xlsx", payload, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
+    assert analyzed.status_code == 200
+    assert analyzed.json()["profile"]["row_count"] == 3
+
+    exported = client.post(
+        "/internal/export",
+        files={"file": ("sample.xlsx", payload, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        data={"options": '{"remove_duplicates": true}', "output_format": "xlsx"},
+    )
+    assert exported.status_code == 200
+    cleaned = pd.read_excel(BytesIO(exported.content))
+    assert len(cleaned) == 2
+
+
+def test_xlsx_cleaning_preview_returns_table_data():
+    import pandas as pd
+    from io import BytesIO
+
+    source = BytesIO()
+    pd.DataFrame({"name": ["Ada", "Ada"], "age": [25, 25]}).to_excel(source, index=False)
+    response = client.post(
+        "/internal/preview",
+        files={"file": ("sample.xlsx", source.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        data={"options": '{"remove_duplicates": true}'},
+    )
+    assert response.status_code == 200
+    assert response.json()["summary"]["preview_row_count"] == 1

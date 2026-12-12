@@ -1,68 +1,89 @@
-# 🩺 DataDoctor
-### AI-Assisted Data Quality & Cleaning Platform
+# DataDoctor — AI-Assisted Data Quality & Cleaning Platform
 
-DataDoctor is a full-stack data profiling workspace. Upload a CSV, inspect missing values, duplicate rows and basic email validity, and review a weighted quality score. The app includes account registration/login and keeps each user's analysis history isolated.
+DataDoctor is a full-stack workspace for analyzing CSV and Excel datasets, reviewing data-quality findings, previewing proposed cleaning operations, and exporting a cleaned copy. The original upload is preserved and is never overwritten.
 
-## Technology
-- **Frontend:** React 18, Vite, JavaScript, CSS
-- **API:** Java 17+, Spring Boot 3.4, Spring Security, JWT
-- **Processing:** Python 3.12, FastAPI, Pandas, NumPy
-- **Database:** MySQL 8
+## Current capabilities
 
-## Features
-- CSV upload (20 MB limit in the starter configuration)
-- Dataset profiling: row/column counts, missing cells, duplicate rows
-- Basic email-like value validation
-- Quality score: 40% completeness + 30% uniqueness + 30% validity
-- Actionable issue suggestions
-- Registration/login with BCrypt password hashing and JWT
-- Per-account dataset history; users cannot see other users' analyses
-- Original uploads are processed in memory and are not overwritten
+- Account registration and login using BCrypt password hashing and signed JWTs.
+- User-scoped dataset history; dataset preview/export endpoints verify ownership.
+- CSV and XLSX upload (20 MB default limit).
+- Profiling for row/column counts, missing cells, exact duplicate rows, and basic email-like validity.
+- Weighted quality score (40% completeness, 30% uniqueness, 30% validity).
+- Non-destructive cleaning preview: optionally remove exact duplicate rows and handle missing values with none, drop rows, mean, median, mode, or a constant.
+- Invalid email-like values are flagged, not silently rewritten or removed.
+- Explicit **Approve & download** action exports a cleaned CSV or XLSX copy.
+- MySQL-backed history and Docker Compose setup for all four services.
 
-> Validity currently checks only columns whose names contain `email`. If there are no such columns, validity defaults to 100 and is explicitly marked as not proof of validity.
+> The validity check is a basic email-pattern check on columns whose names contain `email`; it is not proof that an address exists. The score is a heuristic quality indicator, not a compliance certification.
 
 ## Architecture
+
 ```mermaid
-flowchart TD
-  U[User] --> F[React Frontend]
-  F -->|JWT authenticated API| J[Spring Boot]
-  J -->|private internal request| P[FastAPI Processing Service]
-  P --> D[Pandas Profiling]
-  D --> P --> J
+flowchart LR
+  U[Browser] --> F[React + Vite / Nginx]
+  F -->|JWT| J[Spring Boot API]
   J --> M[(MySQL)]
+  J -->|private internal HTTP| P[FastAPI + Pandas]
+  P --> J
+  J --> S[(Original file storage)]
 ```
-The browser communicates only with Spring Boot. Keep the Python service private in production.
+
+The browser talks only to Spring Boot. Keep the Python processing service private; do not publish port 8001 in production.
 
 ## Project layout
+
 ```text
-DataDoctor/
-├── frontend/
-├── java-backend/
-├── python-service/
+DataDoctor_Final/
+├── frontend/          # React + Vite
+├── java-backend/      # Spring Boot, JWT, MySQL, file ownership
+├── python-service/    # FastAPI, Pandas, cleaning and export
 ├── docs/
+├── storage/           # Local uploaded originals; do not commit
 ├── docker-compose.yml
-└── sample-data.csv
+└── .env.example
 ```
 
-## Prerequisites
-- JDK 17 or newer
-- Python 3.12
-- Node.js 20+ and npm
-- MySQL 8
-- Maven (or use your installed Maven wrapper if present)
+## Option A — Run everything with Docker (recommended)
 
-## Setup (Windows PowerShell)
+Prerequisites: Docker Desktop with Docker Compose enabled.
 
-### 1. Database
+PowerShell, from the project root:
 
-Copy `.env.example` to `.env` at the project root and replace every placeholder with strong local values before starting Docker Compose. Never commit `.env`.
-In MySQL Workbench:
-```sql
-CREATE DATABASE datadoctor CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+```powershell
+Copy-Item .env.example .env
+notepad .env
 ```
-The backend uses `spring.jpa.hibernate.ddl-auto=update` for local development.
 
-### 2. Python processing service
+Replace all password/secret placeholders with strong random values. `JWT_SECRET` must be at least 32 characters. Then run:
+
+```powershell
+docker compose up --build -d
+```
+
+Open **http://localhost:8081**. The API health endpoint is **http://localhost:8080/api/health**.
+
+To inspect services:
+
+```powershell
+docker compose ps
+docker compose logs -f java-backend python-service
+```
+
+To stop services without deleting the MySQL volume:
+
+```powershell
+docker compose down
+```
+
+Do not run `docker compose down -v` unless you intentionally want to delete the persisted database volume.
+
+## Option B — Run services locally on Windows
+
+Prerequisites: JDK 17+, Maven 3.9+, Python 3.12, Node.js 20+, and MySQL 8.
+
+1. Create a MySQL database and application user, then configure `java-backend/.env.example` values in your terminal environment. Do not commit real `.env` files.
+2. Python service, terminal 1:
+
 ```powershell
 cd python-service
 py -3.12 -m venv .venv
@@ -71,67 +92,94 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8001
 ```
-Docs: http://127.0.0.1:8001/docs
 
-### 3. Java backend
-Open a second terminal:
+3. Java API, terminal 2 (set actual local credentials before starting):
+
 ```powershell
 cd java-backend
 $env:DB_URL="jdbc:mysql://127.0.0.1:3306/datadoctor?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
-$env:DB_USERNAME="YOUR_MYSQL_USERNAME"
-$env:DB_PASSWORD="ENTER_YOUR_PASSWORD_LOCALLY"
+$env:DB_USERNAME="datadoctor_user"
+$env:DB_PASSWORD="YOUR_LOCAL_DB_PASSWORD"
 $env:PROCESSING_SERVICE_URL="http://127.0.0.1:8001"
-$env:JWT_SECRET="REPLACE_WITH_A_RANDOM_SECRET_AT_LEAST_32_CHARACTERS_LONG"
-```
-Use your Maven command, for example:
-```powershell
+$env:JWT_SECRET="YOUR_RANDOM_SECRET_AT_LEAST_32_CHARACTERS_LONG"
 mvn spring-boot:run
 ```
-If Maven is not on PATH, use the full path to your local `mvn.cmd`. Do not paste real database passwords or JWT secrets into source control or chat.
 
-Health endpoint: http://localhost:8080/api/health
+4. Frontend, terminal 3:
 
-### 4. React frontend
-Open a third terminal:
 ```powershell
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
-Open the Vite URL shown in the terminal (commonly http://localhost:5173).
 
-## First use
-1. Create an account in the DataDoctor UI.
-2. Sign in.
-3. Upload `sample-data.csv`.
-4. Review the score and findings.
-5. Sign out and create a second test account to verify that analysis history is account-specific.
+Open the Vite URL shown in the terminal, normally **http://localhost:5173**.
 
-## API endpoints
-| Method | Endpoint | Auth |
-|---|---|---|
-| GET | `/api/health` | No |
-| POST | `/api/auth/register` | No |
-| POST | `/api/auth/login` | No |
-| POST | `/api/datasets/analyze` | JWT |
-| GET | `/api/datasets` | JWT |
+## Main API endpoints
 
-Registration body: `{"name":"Demo User","email":"demo@example.com","password":"AtLeast8Chars"}`  
-Login body: `{"email":"demo@example.com","password":"AtLeast8Chars"}`
+| Method | Endpoint | Authentication | Purpose |
+|---|---|---|---|
+| GET | `/api/health` | No | Java API health |
+| POST | `/api/auth/register` | No | Register |
+| POST | `/api/auth/login` | No | Login and receive JWT |
+| POST | `/api/datasets/analyze` | JWT | Upload and profile CSV/XLSX |
+| GET | `/api/datasets` | JWT | List only the signed-in user's datasets |
+| POST | `/api/datasets/{id}/preview` | JWT | Preview cleaning for an owned dataset |
+| POST | `/api/datasets/{id}/export` | JWT | Export cleaned CSV/XLSX for an owned dataset |
 
-## Data migration note
-Existing dataset rows are retained. The new `user_id` relationship is nullable so existing rows remain unassigned. They are not automatically assigned to the first account or shown in a user's history.
+The Python service exposes `/health`, `/internal/analyze`, `/internal/preview`, and `/internal/export`. These are internal processing endpoints and should not be exposed publicly.
 
-Existing dataset rows created before account ownership was introduced remain unassigned; they are not automatically exposed to a newly registered user.
+## Cleaning behavior
 
-## Security notes
-See [docs/SECURITY.md](docs/SECURITY.md). The default JWT secret is for local development only. Configure a unique secret and keep the Python processing service private before deployment.
+- Duplicate removal uses exact row equality.
+- `drop_rows` removes rows with missing values in the selected columns (all columns by default).
+- Mean/median require numeric columns; mode uses the first most-frequent value; constant requires a supplied value.
+- Preview returns at most 100 rows (default 20); export applies the same options to all rows.
+- A preview is not persisted as a new dataset record. Export re-applies the same selected options to the preserved original bytes.
+
+## Security and operational notes
+
+- Passwords are BCrypt-hashed; APIs other than health and auth require a valid JWT.
+- Dataset lookup for preview/export is constrained by both dataset ID and authenticated user's email.
+- Original files use generated server-side names and are stored outside the public frontend directory.
+- Configure a unique JWT secret and strong database credentials. Use HTTPS, a managed secret store, backups, rate limiting, and restricted CORS origins before public deployment.
+- Browser JWT storage currently uses `localStorage`; protect the UI against XSS and consider an HttpOnly, Secure, SameSite cookie architecture before a high-security production launch.
+- File parsing is limited by configured size and format. Treat uploaded workbooks as untrusted input and keep dependencies patched.
+
+## Tests
+
+Python service:
+
+```powershell
+cd python-service
+python -m pytest -v
+```
+
+Frontend production build:
+
+```powershell
+cd frontend
+npm ci
+npm run build
+```
+
+Java backend:
+
+```powershell
+cd java-backend
+mvn test
+```
+
+Run the end-to-end checks in `docs/VERIFICATION_STATUS.md` on the target machine before claiming deployment readiness.
 
 ## Current limitations
-- CSV only; XLSX support is not included yet.
-- No password reset, email verification or role-based admin console.
-- Cleaning is not yet applied: the platform reports issues and suggestions but does not modify source files.
-- Production deployment hardening and full multi-user integration test coverage remain future milestones.
+
+- No password reset, email verification, MFA, or admin/role console.
+- No durable cleaning-job/audit record yet; export is repeatable from the original and submitted options.
+- Quality scoring is intentionally simple and should be calibrated for each dataset domain.
+- Docker setup is a local/demo deployment baseline, not a complete production deployment (no TLS termination, reverse proxy hardening, automated backups, monitoring, or secret manager).
+- Java integration tests currently need to be expanded to cover authenticated upload/preview/export and cross-user access denial.
 
 ## License
+
 Add a license file before distributing this project publicly.

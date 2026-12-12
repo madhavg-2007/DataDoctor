@@ -23,3 +23,50 @@
   .account span { display: none; }
   .auth-panel { margin: 28px auto; }
 }
+
+/* Cleaning workflow */
+.cleaning-panel { margin-top: 24px; }
+.options-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; margin-bottom: 16px; }
+.field select { width: 100%; padding: 13px 14px; border: 1px solid #d9e2dc; border-radius: 12px; background: white; color: #17231e; font: inherit; }
+.check-field { display: flex; align-items: center; gap: 10px; padding: 14px; margin: 16px 0; border: 1px solid #e5ece7; border-radius: 12px; color: #34443c; font-size: 13px; }
+.check-field input { width: 17px; height: 17px; accent-color: #1c4938; }
+.preview-area { border-top: 1px solid #edf1ee; margin-top: 24px; padding-top: 22px; }
+.preview-area h3 { font: 700 17px Manrope; margin: 0 0 16px; }
+.table-wrap { overflow: auto; max-width: 100%; border: 1px solid #e5ece7; border-radius: 12px; margin: 15px 0; }
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+th, td { padding: 11px 13px; border-bottom: 1px solid #edf1ee; text-align: left; white-space: nowrap; }
+th { background: #f4f7f5; color: #4d6256; font-weight: 700; }
+td { color: #42534a; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.export-row { display: grid; grid-template-columns: minmax(140px, .7fr) minmax(220px, 1.3fr); gap: 16px; align-items: end; margin-top: 18px; }
+.export-row .primary { margin: 16px 0; }
+.success-note { color: #246b43; background: #edf7f0; border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+@media(max-width:600px) { .options-grid, .export-row { grid-template-columns: 1fr; gap: 4px; } }
+
+
+/* Export history */
+.export-history-list { display: grid; }
+.export-history-row {
+  display: flex; align-items: center; gap: 14px;
+  padding: 14px 0; border-top: 1px solid #edf1ee;
+}
+.export-file-icon {
+  flex: 0 0 46px; height: 42px; border-radius: 11px;
+  display: grid; place-items: center; background: #eaf3ed;
+  color: #255a3e; font-size: 10px; font-weight: 800;
+}
+.export-file-details { min-width: 0; flex: 1; }
+.export-file-details b {
+  display: block; color: #253c30; font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.export-file-details small {
+  display: block; margin-top: 4px; color: #89958e; font-size: 11px;
+}
+.download-button { white-space: nowrap; }
+.secondary:disabled { opacity: .6; cursor: wait; }
+@media(max-width:600px) {
+  .export-history-row { align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+  .export-file-icon { flex-basis: 40px; height: 38px; }
+  .export-file-details { flex-basis: calc(100% - 55px); }
+  .download-button { margin-left: 50px; }
+}
