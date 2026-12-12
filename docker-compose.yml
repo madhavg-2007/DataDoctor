@@ -9,13 +9,58 @@ services:
       MYSQL_USER: ${MYSQL_USER:-datadoctor_user}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
     ports:
-      - "3306:3306"
+      - "3307:3306"
     volumes:
       - datadoctor_mysql_data:/var/lib/mysql
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h localhost -p$${MYSQL_ROOT_PASSWORD}"]
       interval: 10s
       timeout: 5s
-      retries: 10
+      retries: 15
+
+  python-service:
+    build: ./python-service
+    container_name: datadoctor-processing
+    restart: unless-stopped
+    environment:
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-20}
+    expose:
+      - "8001"
+
+  java-backend:
+    build: ./java-backend
+    container_name: datadoctor-api
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      python-service:
+        condition: service_started
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/datadoctor?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      DB_USERNAME: ${MYSQL_USER:-datadoctor_user}
+      DB_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      PROCESSING_SERVICE_URL: http://python-service:8001
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      JWT_EXPIRATION_MS: ${JWT_EXPIRATION_MS:-86400000}
+      APP_STORAGE_ROOT: /app/storage
+    ports:
+      - "8080:8080"
+    volumes:
+      - datadoctor_storage:/app/storage
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8080/api}
+    container_name: datadoctor-frontend
+    restart: unless-stopped
+    depends_on:
+      - java-backend
+    ports:
+      - "8081:80"
+
 volumes:
   datadoctor_mysql_data:
+  datadoctor_storage:

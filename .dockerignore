@@ -1,0 +1,13 @@
+.git
+**/node_modules
+**/dist
+**/target
+**/.venv
+**/venv
+**/__pycache__
+**/.pytest_cache
+**/*.pyc
+.env
+.env.*
+!*.env.example
+storage
