@@ -1,0 +1,42 @@
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Java / Maven
+java-backend/target/
+java-backend/.idea/
+*.iml
+
+# Python
+python-service/.venv/
+python-service/venv/
+python-service/__pycache__/
+**/__pycache__/
+.pytest_cache/
+*.py[cod]
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Uploaded datasets
+/storage/
+**/storage/
+
+# Reference projects
+/DataDoctor/
+/DataDoctor_Upgraded/
+
+# General
+.DS_Store
+*.log
+.idea/
+.vscode/
+# Local sample data
+sample-data.csv
+*.backup
