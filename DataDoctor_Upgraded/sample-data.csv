@@ -1,0 +1,7 @@
+name,email,age,city
+Aarav,aarav@gmail.com,22,Delhi
+Priya,priya@gmail.com,,Mumbai
+Rahul,rahul@gmail.com,25,Delhi
+Aarav,aarav@gmail.com,22,Delhi
+Sneha,invalid-email,24,Pune
+Karan,,28,Jaipur
