@@ -1,107 +1,258 @@
-# DataDoctor — AI-Assisted Data Quality & Cleaning Platform
+# DataDoctor — AI-Powered Data Quality & Cleaning Platform
 
-DataDoctor is a full-stack workspace for analyzing CSV and Excel datasets, reviewing data-quality findings, previewing proposed cleaning operations, and exporting a cleaned copy. The original upload is preserved and is never overwritten.
+DataDoctor is a full-stack data quality and non-destructive dataset cleaning platform built with React, Java Spring Boot, Python FastAPI, MySQL, Docker, and the Google Gemini API. It profiles CSV and Excel datasets, detects quality issues and anomalies, generates explainable AI cleaning recommendations, requires explicit user approval before applying any changes, and exports cleaned datasets alongside downloadable cleaning reports.
 
-## Current capabilities
+[![GitHub Repository](https://img.shields.io/badge/GitHub-madhavg--2007%2FDataDoctor-181717?logo=github)](https://github.com/madhavg-2007/DataDoctor)
+[![Live Frontend](https://img.shields.io/badge/Live%20Demo-Render%20Frontend-1c4938)](https://datadoctor-frontend.onrender.com/)
+[![Python Service](https://img.shields.io/badge/Processing%20API-Render%20FastAPI-009688)](https://datadoctor-hoyc.onrender.com/)
 
-- Account registration and login using BCrypt password hashing and signed JWTs.
-- User-scoped dataset history; dataset preview/export endpoints verify ownership.
-- CSV and XLSX upload (20 MB default limit).
-- Profiling for row/column counts, missing cells, exact duplicate rows, and basic email-like validity.
-- Weighted quality score (40% completeness, 30% uniqueness, 30% validity).
-- Non-destructive cleaning preview: optionally remove exact duplicate rows and handle missing values with none, drop rows, mean, median, mode, or a constant.
-- Invalid email-like values are flagged, not silently rewritten or removed.
-- Explicit **Approve & download** action exports a cleaned CSV or XLSX copy.
-- MySQL-backed history and Docker Compose setup for all four services.
-- **AI-Assisted Quality Assistant (Gemini API, optional)**:
-  - Understands dataset column types, distributions, and quality issues.
-  - Generates prioritized cleaning recommendations with plain-English explanations and impact notes.
-  - Explains detected anomalies and suspicious values.
-  - Supports natural-language Q&A about dataset quality.
-  - Enforces **explicit user approval** before any AI recommendation is included in preview or export.
-  - Gracefully degrades when `GEMINI_API_KEY` is unconfigured or the AI provider is unavailable (never fabricates AI results).
+![React](https://img.shields.io/badge/React-18.3-61DAFB?logo=react&logoColor=black)
+![Java](https://img.shields.io/badge/Java-17-ED8B00?logo=openjdk&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.4.3-6DB33F?logo=springboot&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white)
+![MySQL](https://img.shields.io/badge/MySQL-8.4-4479A1?logo=mysql&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+![Google Gemini](https://img.shields.io/badge/Google%20Gemini-gemini--3.5--flash--lite-4285F4?logo=googlegemini&logoColor=white)
 
-> The deterministic validity check is a basic email-pattern check on columns whose names contain `email`; it is not proof that an address exists. The score is a heuristic quality indicator, not a compliance certification. AI features require external provider configuration (`GEMINI_API_KEY`) and are strictly advisory.
+---
 
-## Deterministic vs. AI-Assisted Features
+## Live Links
 
-DataDoctor intentionally separates deterministic processing from generative AI advice:
+| Component | Link |
+|---|---|
+| **GitHub Repository** | https://github.com/madhavg-2007/DataDoctor |
+| **Live Web Application (Frontend)** | https://datadoctor-frontend.onrender.com/ |
+| **Spring Boot REST API** | https://datadoctor-java-api.onrender.com |
+| **Python FastAPI Processing Service** | https://datadoctor-hoyc.onrender.com/ |
 
-| Layer | Behavior | Requires AI Key? | Modifies Data Automatically? |
+> **Note on Render Free Tier:** Services on Render free instances spin down after inactivity, so the first request after idle periods may take a short cold-start delay. Files written to `/tmp/datadoctor-storage` on Render free tier are ephemeral across restarts.
+
+---
+
+## Table of Contents
+
+- [Project Overview](#project-overview)
+- [Key Features](#key-features)
+- [Deterministic Processing vs. AI Assistance](#deterministic-processing-vs-ai-assistance)
+- [System Architecture](#system-architecture)
+- [Project Folder Structure](#project-folder-structure)
+- [Screenshots](#screenshots)
+- [API Endpoints](#api-endpoints)
+- [Environment Variables](#environment-variables)
+- [Docker Deployment](#docker-deployment)
+- [Local Setup & Installation](#local-setup--installation)
+- [Testing](#testing)
+- [Security & Privacy Safeguards](#security--privacy-safeguards)
+- [Current Limitations](#current-limitations)
+
+---
+
+## Project Overview
+
+DataDoctor separates user authentication, dataset ownership, and file persistence (Spring Boot + MySQL) from tabular profiling, deterministic data cleaning, and bounded AI analysis (FastAPI + Pandas + Google Gemini).
+
+Every uploaded CSV or XLSX file is stored under a generated server-side UUID filename and never overwritten. Cleaning operations run against a copy of the preserved original bytes, allowing users to inspect proposals, approve or reject individual AI recommendations, compare original versus cleaned metrics, and export cleaned CSV/XLSX files or JSON cleaning reports.
+
+---
+
+## Key Features
+
+- **Account Registration & Authentication**: BCrypt password hashing and stateless JWT bearer-token authentication (`POST /api/auth/register`, `POST /api/auth/login`).
+- **CSV & Excel Upload**: Accepts `.csv` and `.xlsx` files up to `20 MB` (configurable via `MAX_UPLOAD_MB`), validating extensions and non-empty payloads.
+- **Automated Data Profiling**: Calculates row/column counts, missing cell counts per column, exact duplicate row counts, and email-format validity checks.
+- **Data Quality Score & Issue Detection**: Computes a weighted heuristic quality score (`40% completeness + 30% uniqueness + 30% validity`) alongside rule-based findings.
+- **AI-Powered Recommendations**: Uses Google Gemini (`gemini-3.5-flash-lite` by default) to inspect column types and distributions and suggest prioritized cleaning actions with rationale and expected impact.
+- **Anomaly Detection**: Surfaces IQR numeric outliers, leading/trailing whitespace padding, mixed casing variants, mixed numeric-in-text columns, and structural email formatting issues.
+- **Approve / Reject Cleaning Recommendations**: Actionable AI suggestions start in a `Pending approval` state; users explicitly click **Approve** or **Reject** (non-mutating items remain `Review only`).
+- **Ask AI About Dataset Quality**: Natural-language Q&A panel (`POST /api/datasets/{id}/ai/ask`, up to 500 characters) grounded in bounded dataset statistics and column profiles.
+- **Non-Destructive Cleaning Preview**: Previews duplicate removal, whitespace trimming, and missing-value strategies (`none`, `drop_rows`, `mean`, `median`, `mode`, `constant`) up to 100 rows (default 20).
+- **Original vs. Cleaned Comparison**: Displays before-and-after row counts, duplicates removed, missing values filled, whitespace trimmed, flagged email counts, and preview rows.
+- **Export Cleaned Datasets & Reports**: Exports full cleaned datasets in **CSV** or **XLSX** format (`Approve & download cleaned file`) and downloads structured **JSON cleaning reports** (`Download cleaning report (.json)`).
+- **Analysis & Export History**: Persists user-scoped dataset analysis history and repeatable export download history in MySQL (`app_users`, `datasets`, `dataset_exports`).
+
+---
+
+## Deterministic Processing vs. AI Assistance
+
+DataDoctor strictly separates deterministic calculations from advisory AI output:
+
+| Layer | Responsibility | Requires `GEMINI_API_KEY`? | Modifies Data? |
 |---|---|---|---|
-| **Deterministic Profiling** (`quality.py`) | Exact row/column counts, missing cell counts, duplicate row count, regex email checks, weighted quality score, rule-based notices | No | No |
-| **Deterministic Cleaning & Export** (`cleaning.py`) | Duplicate removal, missing-value strategies (`drop_rows`, `mean`, `median`, `mode`, `constant`), whitespace trimming, CSV/XLSX export | No | Only on explicit preview/export |
-| **AI Quality Assistant** (`ai_context.py`, `ai_service.py`) | Schema & column role understanding, anomaly explanations, cleaning recommendations with rationale, natural-language Q&A via Gemini API | Yes (`GEMINI_API_KEY`) | Never — requires explicit **Approve** click + preview/export |
+| **Deterministic Profiling** (`quality.py`) | Exact row/column counts, missingness, exact duplicates, regex email check, weighted score | No | Never |
+| **Deterministic Cleaning** (`cleaning.py`) | Duplicate removal, whitespace trimming, missing-value imputation/row dropping, CSV/XLSX export | No | Only on explicit preview/export |
+| **AI Quality Assistant** (`ai_context.py`, `ai_service.py`) | Column role insights, anomaly explanations, cleaning recommendations, natural-language Q&A | Yes | Never automatically — requires explicit user approval |
 
-## Architecture
+If `GEMINI_API_KEY` is omitted or the Gemini API is unavailable, deterministic profiling, manual cleaning, preview, and export continue working normally without fabricating AI results.
+
+---
+
+## System Architecture
 
 ```mermaid
 flowchart LR
-  U[Browser] --> F[React + Vite / Nginx]
-  F -->|JWT| J[Spring Boot API]
-  J --> M[(MySQL)]
-  J -->|private internal HTTP| P[FastAPI + Pandas]
-  P -->|optional bounded PII-redacted JSON| G[Gemini API]
+  U[Browser] --> F[React 18 + Vite / Nginx]
+  F -->|HTTPS / JWT Bearer| J[Spring Boot 3.4 API]
+  J -->|JPA / JDBC| M[(MySQL 8.4)]
+  J -->|UUID File Storage| S[(Originals & Cleaned Storage)]
+  J -->|Private Internal HTTP| P[FastAPI + Pandas]
+  P -->|Bounded PII-Redacted JSON + x-goog-api-key| G[Google Gemini API]
   G --> P
   P --> J
-  J --> S[(Original file storage)]
 ```
 
-The browser talks only to Spring Boot. Keep the Python processing service private; do not publish port 8001 in production.
+The browser communicates only with the Spring Boot API. FastAPI (`port 8001`) is kept internal on the Docker network and is not published on a host port by default.
 
-## Project layout
+---
+
+## Project Folder Structure
 
 ```text
-DataDoctor_Final/
-├── frontend/          # React + Vite
-├── java-backend/      # Spring Boot, JWT, MySQL, file ownership
-├── python-service/    # FastAPI, Pandas, cleaning and export
-├── docs/
-├── storage/           # Local uploaded originals; do not commit
-├── docker-compose.yml
-└── .env.example
+DataDoctor_Final_Old/
+├── frontend/                  # React 18 + Vite UI, API client, AI approval helpers & tests
+│   ├── src/
+│   │   ├── components/        # AiAssistantPanel.jsx
+│   │   ├── aiHelpers.js       # Approval state & cleaning payload builders
+│   │   ├── api.js             # Authenticated fetch wrappers
+│   │   ├── App.jsx            # Main workspace, upload, comparison, history
+│   │   └── styles.css
+│   ├── tests/                 # Node built-in unit tests (aiHelpers.test.mjs)
+│   ├── Dockerfile
+│   └── nginx.conf
+├── java-backend/              # Spring Boot 3.4 API, JWT security, JPA entities, storage
+│   ├── src/main/java/com/datadoctor/
+│   │   ├── config/            # Security, JWT, CORS, RestTemplate, exception handling
+│   │   ├── dataset/           # DatasetController, entities, repositories, storage service
+│   │   └── user/              # AuthController, User entity, UserRepository
+│   ├── src/test/java/com/datadoctor/
+│   └── pom.xml
+├── python-service/            # FastAPI + Pandas profiling, cleaning, export & Gemini AI
+│   ├── app/
+│   │   ├── ai_context.py      # Bounded, PII-redacted dataset summarizer
+│   │   ├── ai_service.py      # Gemini REST integration, schema validation, retries
+│   │   ├── cleaning.py        # Non-destructive cleaning operations & column_actions
+│   │   ├── quality.py         # Deterministic profiling & quality score
+│   │   └── main.py            # FastAPI internal endpoints
+│   ├── tests/                 # Pytest suite (test_ai.py, test_api.py, test_cleaning.py, test_quality.py)
+│   ├── Dockerfile
+│   └── requirements.txt
+├── docs/                      # Architecture, quality score, security, and verification docs
+├── screenshots/               # Dashboard screenshots for documentation
+├── storage/                   # Runtime original & cleaned file storage (git-ignored)
+├── docker-compose.yml         # Multi-container orchestration (mysql, python, java, frontend)
+├── .env.example               # Environment variable template (placeholders only)
+└── README.md
 ```
 
-## Option A — Run everything with Docker (recommended)
+---
 
-Prerequisites: Docker Desktop with Docker Compose enabled.
+## Screenshots
 
-PowerShell, from the project root:
+![DataDoctor Dashboard](screenshots/datadoctor-dashboard.png)
+
+> Add your deployed dashboard screenshot at `screenshots/datadoctor-dashboard.png` to display it above.
+
+---
+
+## API Endpoints
+
+All `/api/datasets/**` and `/api/exports/**` endpoints require `Authorization: Bearer <jwt>` and verify dataset ownership against the authenticated user's email.
+
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `GET` | `/api/health` | Public | Java API health check |
+| `POST` | `/api/auth/register` | Public | Create user account and issue JWT |
+| `POST` | `/api/auth/login` | Public | Authenticate user and issue JWT |
+| `POST` | `/api/datasets/analyze` | JWT | Upload CSV/XLSX, profile data, persist metadata |
+| `GET` | `/api/datasets` | JWT | List datasets owned by the signed-in user |
+| `POST` | `/api/datasets/{id}/preview` | JWT | Preview cleaning options & approved AI actions |
+| `POST` | `/api/datasets/{id}/export` | JWT | Export cleaned CSV or XLSX and save export record |
+| `GET` | `/api/datasets/{id}/exports` | JWT | List export history for an owned dataset |
+| `GET` | `/api/exports/{exportId}/download` | JWT | Download a previously saved export |
+| `POST` | `/api/datasets/{id}/ai/recommendations` | JWT | Generate AI column insights, anomalies & recommendations |
+| `POST` | `/api/datasets/{id}/ai/ask` | JWT | Ask a natural-language question about dataset quality |
+
+Internal FastAPI endpoints (`python-service`, private): `/health`, `/internal/analyze`, `/internal/preview`, `/internal/export`, `/internal/ai/analyze`, `/internal/ai/ask`.
+
+---
+
+## Environment Variables
+
+Copy `.env.example` to `.env` before running Docker Compose. Never commit `.env` files or real credentials.
+
+### Root / Docker Compose (`.env`)
+
+| Variable | Required | Default | Purpose |
+|---|---|---|---|
+| `MYSQL_ROOT_PASSWORD` | Yes | — | MySQL root password |
+| `MYSQL_USER` | No | `datadoctor_user` | Application database username |
+| `MYSQL_PASSWORD` | Yes | — | Application database password |
+| `JWT_SECRET` | Yes | — | HMAC signing secret (minimum 32 UTF-8 bytes) |
+| `JWT_EXPIRATION_MS` | No | `86400000` | JWT expiration time in milliseconds |
+| `MAX_UPLOAD_MB` | No | `20` | Maximum dataset upload size in MB |
+| `VITE_API_BASE_URL` | No | `http://localhost:8080/api` | Build-time API base URL for Vite frontend |
+| `GEMINI_API_KEY` | Optional | *(empty)* | Google AI Studio API key for AI insights & Q&A |
+| `GEMINI_MODEL` | No | `gemini-3.5-flash-lite` | Gemini model ID used by `python-service` |
+| `AI_TIMEOUT_SECONDS` | No | `25` | HTTP timeout (2–60s) for Gemini API calls |
+| `AI_SEND_SAMPLE_ROWS` | No | `true` | Send up to 5 PII-redacted sample rows (`false` for stats-only) |
+| `MYSQL_HOST_PORT` | No | `3307` | Host port mapped to MySQL `3306` |
+| `API_HOST_PORT` | No | `8080` | Host port mapped to Spring Boot `8080` |
+| `FRONTEND_HOST_PORT` | No | `8081` | Host port mapped to Nginx `80` |
+| `CORS_ALLOWED_ORIGINS` | No | Local + Render origins | Comma-separated allowed CORS origins for `/api/**` |
+
+### Service-Specific Variables
+
+- **`java-backend`** (`java-backend/.env.example`): `PORT`, `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `PROCESSING_SERVICE_URL`, `APP_STORAGE_ROOT`, `JWT_SECRET`, `JWT_EXPIRATION_MS`, `CORS_ALLOWED_ORIGINS`.
+- **`python-service`** (`python-service/.env.example`): `PORT`, `MAX_UPLOAD_MB`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_API_BASE_URL`, `AI_TIMEOUT_SECONDS`, `AI_SEND_SAMPLE_ROWS`.
+- **`frontend`** (`frontend/.env.example`): `VITE_API_BASE_URL`.
+
+---
+
+## Docker Deployment
+
+Prerequisites: Docker Desktop with Docker Compose v2+.
+
+1. Create `.env` from `.env.example` and fill in strong passwords, a 32+ character `JWT_SECRET`, and optionally `GEMINI_API_KEY`:
 
 ```powershell
 Copy-Item .env.example .env
-notepad .env
 ```
 
-Replace all password/secret placeholders with strong random values. `JWT_SECRET` must be at least 32 characters. Then run:
+2. Build and start all four services (`mysql`, `python-service`, `java-backend`, `frontend`):
 
 ```powershell
-docker compose up --build -d
+docker compose up -d --build
 ```
 
-Open **http://localhost:8081**. The API health endpoint is **http://localhost:8080/api/health**.
-
-To inspect services:
+3. Verify service health:
 
 ```powershell
 docker compose ps
 docker compose logs -f java-backend python-service
 ```
 
-To stop services without deleting the MySQL volume:
+- Web UI: **http://localhost:8081** (or `http://localhost:${FRONTEND_HOST_PORT}`)
+- API Health: **http://localhost:8080/api/health** (or `http://localhost:${API_HOST_PORT}/api/health`)
+
+4. Stop containers without deleting persisted MySQL or file storage volumes:
 
 ```powershell
 docker compose down
 ```
 
-Do not run `docker compose down -v` unless you intentionally want to delete the persisted database volume.
+> Do **not** run `docker compose down -v` unless you intentionally want to delete the database and uploaded file volumes.
 
-## Option B — Run services locally on Windows
+---
 
-Prerequisites: JDK 17+, Maven 3.9+, Python 3.12, Node.js 20+, and MySQL 8.
+## Local Setup & Installation
 
-1. Create a MySQL database and application user, then configure `java-backend/.env.example` values in your terminal environment. Do not commit real `.env` files.
-2. Python service, terminal 1 (set `GEMINI_API_KEY` optionally to enable AI features):
+Prerequisites: **JDK 17+**, **Maven 3.9+**, **Python 3.12**, **Node.js 20+**, and **MySQL 8**.
+
+### 1. MySQL Database
+
+Create a database named `datadoctor` and an application user matching your `DB_USERNAME` and `DB_PASSWORD`. JPA (`spring.jpa.hibernate.ddl-auto=update`) creates/updates `app_users`, `datasets`, and `dataset_exports` on startup.
+
+### 2. Python FastAPI Processing Service
 
 ```powershell
 cd python-service
@@ -109,25 +260,25 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 pip install -r requirements.txt
-# Optional: enable Gemini AI assistant
-$env:GEMINI_API_KEY="YOUR_GOOGLE_AI_STUDIO_API_KEY"
+# Optional: enable Gemini AI features
+$env:GEMINI_API_KEY="<your-gemini-api-key>"
 $env:GEMINI_MODEL="gemini-3.5-flash-lite"
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8001
 ```
 
-3. Java API, terminal 2 (set actual local credentials before starting):
+### 3. Java Spring Boot Backend
 
 ```powershell
 cd java-backend
 $env:DB_URL="jdbc:mysql://127.0.0.1:3306/datadoctor?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
 $env:DB_USERNAME="datadoctor_user"
-$env:DB_PASSWORD="YOUR_LOCAL_DB_PASSWORD"
+$env:DB_PASSWORD="<your-db-password>"
 $env:PROCESSING_SERVICE_URL="http://127.0.0.1:8001"
-$env:JWT_SECRET="YOUR_RANDOM_SECRET_AT_LEAST_32_CHARACTERS_LONG"
+$env:JWT_SECRET="<random-secret-at-least-32-characters>"
 mvn spring-boot:run
 ```
 
-4. Frontend, terminal 3:
+### 4. React + Vite Frontend
 
 ```powershell
 cd frontend
@@ -135,70 +286,33 @@ npm ci
 npm run dev
 ```
 
-Open the Vite URL shown in the terminal, normally **http://localhost:5173**.
+Open **http://localhost:5173** in your browser.
 
-## Main API endpoints
+---
 
-| Method | Endpoint | Authentication | Purpose |
-|---|---|---|---|
-| GET | `/api/health` | No | Java API health |
-| POST | `/api/auth/register` | No | Register |
-| POST | `/api/auth/login` | No | Login and receive JWT |
-| POST | `/api/datasets/analyze` | JWT | Upload and profile CSV/XLSX |
-| GET | `/api/datasets` | JWT | List only the signed-in user's datasets |
-| POST | `/api/datasets/{id}/preview` | JWT | Preview cleaning for an owned dataset |
-| POST | `/api/datasets/{id}/export` | JWT | Export cleaned CSV/XLSX for an owned dataset |
-| POST | `/api/datasets/{id}/ai/recommendations` | JWT | Generate AI insights & recommendations for an owned dataset |
-| POST | `/api/datasets/{id}/ai/ask` | JWT | Ask a natural-language quality question about an owned dataset |
+## Testing
 
-The Python service exposes `/health`, `/internal/analyze`, `/internal/preview`, `/internal/export`, `/internal/ai/analyze`, and `/internal/ai/ask`. These are internal processing endpoints and should not be exposed publicly.
+Run the automated test suites directly from each service directory:
 
-## AI Configuration & Environment Variables
-
-AI features run in `python-service` using Google's Gemini API (`v1beta` `generateContent`, default free-tier model `gemini-3.5-flash-lite`) via `httpx` and `x-goog-api-key` header authentication.
-
-| Variable | Service | Required | Default | Description |
-|---|---|---|---|---|
-| `GEMINI_API_KEY` | `python-service` | Optional (required for AI) | *(empty)* | Google AI Studio API key. If unset, deterministic profiling & cleaning continue normally and the AI panel reports unconfigured status. |
-| `GEMINI_MODEL` | `python-service` | Optional | `gemini-3.5-flash-lite` | Gemini model ID used for recommendations and Q&A. |
-| `GEMINI_API_BASE_URL` | `python-service` | Optional | `https://generativelanguage.googleapis.com/v1beta` | Base URL for Gemini REST API. |
-| `AI_TIMEOUT_SECONDS` | `python-service` | Optional | `25` | HTTP timeout (2–60s) for Gemini API calls. |
-| `AI_SEND_SAMPLE_ROWS` | `python-service` | Optional | `true` | Sends up to 5 PII-redacted sample rows alongside column statistics. Set `false` to send schema & aggregate statistics only. |
-
-## AI Privacy & Security Safeguards
-
-- **Ownership & Authorization**: All AI endpoints enforce JWT authentication and dataset ownership (`datasetId` + authenticated user email).
-- **PII Redaction & Bounding**: Raw datasets are never uploaded to Gemini. Python computes bounded statistics (capped at 40 columns, deep string/outlier scan capped at 10,000 rows, max 5 sample rows) and redacts PII-sensitive columns (`email`, `phone`, `ssn`, `password`, `name`, etc.) as well as email/long-digit patterns.
-- **No Arbitrary Execution**: AI outputs are validated against a strict JSON schema (`responseSchema` + Pydantic) and allowlisted operations (`remove_duplicates`, `fill_missing`, `trim_whitespace`, `review_only`). Unknown columns or incompatible numeric strategies (e.g. `mean` on text) are stripped or downgraded to `review_only`. AI output can never execute SQL, shell commands, or Python code.
-- **Secret Protection**: `GEMINI_API_KEY` stays exclusively on `python-service`, is passed via request header (`x-goog-api-key`) rather than URL query parameters, and is never returned to the browser.
-
-## Cleaning behavior
-
-- Duplicate removal uses exact row equality.
-- `drop_rows` removes rows with missing values in the selected columns (all columns by default).
-- Mean/median require numeric columns; mode uses the first most-frequent value; constant requires a supplied value.
-- Preview returns at most 100 rows (default 20); export applies the same options to all rows.
-- A preview is not persisted as a new dataset record. Export re-applies the same selected options to the preserved original bytes.
-
-## Security and operational notes
-
-- Passwords are BCrypt-hashed; APIs other than health and auth require a valid JWT.
-- Dataset lookup for preview/export is constrained by both dataset ID and authenticated user's email.
-- Original files use generated server-side names and are stored outside the public frontend directory.
-- Configure a unique JWT secret and strong database credentials. Use HTTPS, a managed secret store, backups, rate limiting, and restricted CORS origins before public deployment.
-- Browser JWT storage currently uses `localStorage`; protect the UI against XSS and consider an HttpOnly, Secure, SameSite cookie architecture before a high-security production launch.
-- File parsing is limited by configured size and format. Treat uploaded workbooks as untrusted input and keep dependencies patched.
-
-## Tests
-
-Python service:
+### Python Service (`pytest`)
 
 ```powershell
 cd python-service
 python -m pytest -v
 ```
 
-Frontend tests and production build:
+Covers deterministic profiling, CSV/XLSX cleaning and export, PII redaction, large-dataset bounding, missing API key handling, invalid model (`404`) handling, transient `503` retries, malformed AI JSON rejection, recommendation sanitization, and natural-language Q&A validation.
+
+### Java Backend (`mvn test`)
+
+```powershell
+cd java-backend
+mvn test
+```
+
+Runs Spring Boot context initialization (H2 test profile), `DatasetStorageServiceTest` (path traversal and file lifecycle), and `DatasetAiControllerTest` (JWT enforcement, owner-scoped AI endpoints, cross-user `404` isolation, unavailable AI fallback, and `column_actions` forwarding).
+
+### Frontend (`node --test` & `vite build`)
 
 ```powershell
 cd frontend
@@ -207,60 +321,21 @@ npm test
 npm run build
 ```
 
-Java backend:
+---
 
-```powershell
-cd java-backend
-mvn test
-```
+## Security & Privacy Safeguards
 
-Run the end-to-end checks in `docs/VERIFICATION_STATUS.md` on the target machine before claiming deployment readiness.
+- **Authentication & Ownership**: All dataset, preview, export, and AI endpoints require a valid JWT and enforce `datasetId` + owner email matching (`404` on cross-user access).
+- **Secret Isolation**: `GEMINI_API_KEY` stays strictly in `python-service`, is sent via `x-goog-api-key` header (never URL query strings), and is never exposed to the browser or error responses.
+- **PII Redaction & Payload Limits**: Raw datasets are never forwarded to Gemini. Python summarizes up to 40 columns (deep stats capped at 10,000 rows, max 5 sample rows) and redacts PII-like columns (`email`, `phone`, `ssn`, `password`, `name`, etc.) and regex-matched emails/long digit sequences.
+- **No Arbitrary Execution**: AI responses are validated with `responseSchema` and Pydantic, and only allowlisted actions (`remove_duplicates`, `fill_missing`, `trim_whitespace`, `review_only`) against verified dataset columns are accepted.
+- **Path Traversal Protection**: Stored files use generated UUID filenames and canonical path normalization inside `APP_STORAGE_ROOT`.
 
-## Current limitations
+---
 
-- AI features require a configured `GEMINI_API_KEY`; free-tier Gemini quotas (RPM/TPM/RPD) apply, and on the Gemini free tier prompts/statistics sent to Google AI Studio may be subject to Google's free-tier data usage terms (set `AI_SEND_SAMPLE_ROWS=false` or omit `GEMINI_API_KEY` for sensitive workloads).
-- No password reset, email verification, MFA, or admin/role console.
-- No durable cleaning-job/audit record yet; export is repeatable from the original and submitted options.
-- Quality scoring is intentionally simple and should be calibrated for each dataset domain.
-- Docker setup is a local/demo deployment baseline, not a complete production deployment (no TLS termination, reverse proxy hardening, automated backups, monitoring, or secret manager).
-- Java integration tests currently need to be expanded to cover authenticated upload/preview/export and cross-user access denial.
+## Current Limitations
 
-## License
-
-Add a license file before distributing this project publicly.
-
-## Render Deployment (Free Tier)
-
-DataDoctor is deployed on Render using the following services:
-
-- React + Vite frontend: https://datadoctor-frontend.onrender.com
-- Spring Boot API: https://datadoctor-java-api.onrender.com
-- Python FastAPI processing service: https://datadoctor-hoyc.onrender.com
-- MySQL database: External TiDB Cloud Starter instance.
-
-### File Storage Configuration
-
-The Java backend supports configurable file storage through:
-
-`APP_STORAGE_ROOT`
-
-For the current Render deployment, this is configured as:
-
-`/tmp/datadoctor-storage`
-
-This directory is temporary and is not backed by persistent storage.
-
-**Important free-tier limitations:**
-
-- Render free services may spin down after inactivity.
-- Temporary files may be lost when an instance restarts or a new deployment occurs.
-- Original uploaded datasets and generated exports stored in `/tmp` are not guaranteed to survive restarts or redeployments.
-- Database records may remain in the external MySQL database even if their associated files have been lost.
-- Previously generated download links may therefore stop working after a restart.
-
-### Production Storage Recommendation
-
-For durable file storage, configure an external object storage provider such as Amazon S3, Cloudinary, or another compatible storage service.
-
-Until persistent storage is implemented, users should download and retain their original datasets and cleaned exports locally.
-
+- Render free-tier deployments use ephemeral `/tmp/datadoctor-storage`, so uploaded originals and past export files may be lost on instance restart or redeployment (database metadata remains in external TiDB/MySQL). For durable cloud storage, configure external object storage (e.g., S3).
+- Free-tier Gemini API requests are subject to upstream rate limits (RPM/TPM/RPD) and occasional transient `503` responses.
+- No password reset, email verification, MFA, or admin console is implemented yet.
+- Browser JWTs are stored in `localStorage`; an `HttpOnly`, `Secure`, `SameSite` cookie architecture is recommended before high-security production use.
