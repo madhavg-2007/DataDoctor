@@ -5,18 +5,28 @@ import json
 import logging
 import os
 
+from typing import Literal
+
 import pandas as pd
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, ValidationError
 
+from app.ai_service import DEFAULT_GEMINI_MODEL, answer_dataset_question, generate_ai_analysis
 from app.cleaning import create_cleaning_preview
 from app.quality import profile_dataframe
 
 logger = logging.getLogger(__name__)
-app = FastAPI(title="DataDoctor Processing API", version="1.1.0")
+app = FastAPI(title="DataDoctor Processing API", version="1.2.0")
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "20"))
 SUPPORTED_EXTENSIONS = {".csv", ".xlsx"}
+
+
+class ColumnCleaningAction(BaseModel):
+    action_type: Literal["remove_duplicates", "fill_missing", "trim_whitespace"]
+    missing_strategy: Literal["none", "drop_rows", "mean", "median", "mode", "constant"] = "none"
+    fill_value: str | float | int | None = None
+    columns: list[str] | None = None
 
 
 class CleaningPreviewOptions(BaseModel):
@@ -24,6 +34,8 @@ class CleaningPreviewOptions(BaseModel):
     missing_strategy: str = "none"
     fill_value: str | float | int | None = None
     columns: list[str] | None = None
+    trim_whitespace: bool = False
+    column_actions: list[ColumnCleaningAction] | None = None
     preview_rows: int = Field(default=20, ge=1, le=100)
 
 
@@ -60,7 +72,12 @@ async def read_upload(file: UploadFile) -> tuple[str, bytes, pd.DataFrame]:
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "python-processing"}
+    return {
+        "status": "ok",
+        "service": "python-processing",
+        "ai_configured": bool(os.getenv("GEMINI_API_KEY", "").strip()),
+        "ai_model": os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL,
+    }
 
 
 @app.post("/internal/analyze")
@@ -74,12 +91,19 @@ async def preview_cleaning(file: UploadFile = File(...), options: str = Form("{}
     filename, _, df = await read_upload(file)
     try:
         settings = CleaningPreviewOptions.model_validate_json(options)
+        actions = (
+            [action.model_dump() for action in settings.column_actions]
+            if settings.column_actions is not None
+            else None
+        )
         preview_df, summary = create_cleaning_preview(
             df,
             remove_duplicates=settings.remove_duplicates,
             missing_strategy=settings.missing_strategy,
             fill_value=settings.fill_value,
             columns=settings.columns,
+            trim_whitespace=settings.trim_whitespace,
+            column_actions=actions,
         )
         records = json.loads(preview_df.head(settings.preview_rows).to_json(orient="records", date_format="iso"))
         return {
@@ -98,12 +122,19 @@ async def export_cleaned(file: UploadFile = File(...), options: str = Form("{}")
     filename, _, df = await read_upload(file)
     try:
         settings = CleaningPreviewOptions.model_validate_json(options)
+        actions = (
+            [action.model_dump() for action in settings.column_actions]
+            if settings.column_actions is not None
+            else None
+        )
         cleaned, _ = create_cleaning_preview(
             df,
             remove_duplicates=settings.remove_duplicates,
             missing_strategy=settings.missing_strategy,
             fill_value=settings.fill_value,
             columns=settings.columns,
+            trim_whitespace=settings.trim_whitespace,
+            column_actions=actions,
         )
         fmt = output_format.lower()
         if fmt == "csv":
@@ -127,4 +158,21 @@ async def export_cleaned(file: UploadFile = File(...), options: str = Form("{}")
     except HTTPException:
         raise
     except (ValueError, ValidationError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/internal/ai/analyze")
+async def ai_analyze(file: UploadFile = File(...)):
+    filename, _, df = await read_upload(file)
+    result = generate_ai_analysis(df, filename)
+    return {"filename": filename, **result}
+
+
+@app.post("/internal/ai/ask")
+async def ai_ask(file: UploadFile = File(...), question: str = Form(...)):
+    filename, _, df = await read_upload(file)
+    try:
+        result = answer_dataset_question(df, filename, question)
+        return {"filename": filename, **result}
+    except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

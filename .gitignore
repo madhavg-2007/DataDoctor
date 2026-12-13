@@ -40,3 +40,7 @@ frontend/dist/
 # Local sample data
 sample-data.csv
 *.backup
+# Root and nested virtual environments
+.venv*/
+**/.venv*/
+**/venv/

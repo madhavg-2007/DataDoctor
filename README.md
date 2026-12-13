@@ -13,8 +13,25 @@ DataDoctor is a full-stack workspace for analyzing CSV and Excel datasets, revie
 - Invalid email-like values are flagged, not silently rewritten or removed.
 - Explicit **Approve & download** action exports a cleaned CSV or XLSX copy.
 - MySQL-backed history and Docker Compose setup for all four services.
+- **AI-Assisted Quality Assistant (Gemini API, optional)**:
+  - Understands dataset column types, distributions, and quality issues.
+  - Generates prioritized cleaning recommendations with plain-English explanations and impact notes.
+  - Explains detected anomalies and suspicious values.
+  - Supports natural-language Q&A about dataset quality.
+  - Enforces **explicit user approval** before any AI recommendation is included in preview or export.
+  - Gracefully degrades when `GEMINI_API_KEY` is unconfigured or the AI provider is unavailable (never fabricates AI results).
 
-> The validity check is a basic email-pattern check on columns whose names contain `email`; it is not proof that an address exists. The score is a heuristic quality indicator, not a compliance certification.
+> The deterministic validity check is a basic email-pattern check on columns whose names contain `email`; it is not proof that an address exists. The score is a heuristic quality indicator, not a compliance certification. AI features require external provider configuration (`GEMINI_API_KEY`) and are strictly advisory.
+
+## Deterministic vs. AI-Assisted Features
+
+DataDoctor intentionally separates deterministic processing from generative AI advice:
+
+| Layer | Behavior | Requires AI Key? | Modifies Data Automatically? |
+|---|---|---|---|
+| **Deterministic Profiling** (`quality.py`) | Exact row/column counts, missing cell counts, duplicate row count, regex email checks, weighted quality score, rule-based notices | No | No |
+| **Deterministic Cleaning & Export** (`cleaning.py`) | Duplicate removal, missing-value strategies (`drop_rows`, `mean`, `median`, `mode`, `constant`), whitespace trimming, CSV/XLSX export | No | Only on explicit preview/export |
+| **AI Quality Assistant** (`ai_context.py`, `ai_service.py`) | Schema & column role understanding, anomaly explanations, cleaning recommendations with rationale, natural-language Q&A via Gemini API | Yes (`GEMINI_API_KEY`) | Never — requires explicit **Approve** click + preview/export |
 
 ## Architecture
 
@@ -24,6 +41,8 @@ flowchart LR
   F -->|JWT| J[Spring Boot API]
   J --> M[(MySQL)]
   J -->|private internal HTTP| P[FastAPI + Pandas]
+  P -->|optional bounded PII-redacted JSON| G[Gemini API]
+  G --> P
   P --> J
   J --> S[(Original file storage)]
 ```
@@ -82,7 +101,7 @@ Do not run `docker compose down -v` unless you intentionally want to delete the 
 Prerequisites: JDK 17+, Maven 3.9+, Python 3.12, Node.js 20+, and MySQL 8.
 
 1. Create a MySQL database and application user, then configure `java-backend/.env.example` values in your terminal environment. Do not commit real `.env` files.
-2. Python service, terminal 1:
+2. Python service, terminal 1 (set `GEMINI_API_KEY` optionally to enable AI features):
 
 ```powershell
 cd python-service
@@ -90,6 +109,9 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 pip install -r requirements.txt
+# Optional: enable Gemini AI assistant
+$env:GEMINI_API_KEY="YOUR_GOOGLE_AI_STUDIO_API_KEY"
+$env:GEMINI_MODEL="gemini-3.5-flash-lite"
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8001
 ```
 
@@ -126,8 +148,29 @@ Open the Vite URL shown in the terminal, normally **http://localhost:5173**.
 | GET | `/api/datasets` | JWT | List only the signed-in user's datasets |
 | POST | `/api/datasets/{id}/preview` | JWT | Preview cleaning for an owned dataset |
 | POST | `/api/datasets/{id}/export` | JWT | Export cleaned CSV/XLSX for an owned dataset |
+| POST | `/api/datasets/{id}/ai/recommendations` | JWT | Generate AI insights & recommendations for an owned dataset |
+| POST | `/api/datasets/{id}/ai/ask` | JWT | Ask a natural-language quality question about an owned dataset |
 
-The Python service exposes `/health`, `/internal/analyze`, `/internal/preview`, and `/internal/export`. These are internal processing endpoints and should not be exposed publicly.
+The Python service exposes `/health`, `/internal/analyze`, `/internal/preview`, `/internal/export`, `/internal/ai/analyze`, and `/internal/ai/ask`. These are internal processing endpoints and should not be exposed publicly.
+
+## AI Configuration & Environment Variables
+
+AI features run in `python-service` using Google's Gemini API (`v1beta` `generateContent`, default free-tier model `gemini-3.5-flash-lite`) via `httpx` and `x-goog-api-key` header authentication.
+
+| Variable | Service | Required | Default | Description |
+|---|---|---|---|---|
+| `GEMINI_API_KEY` | `python-service` | Optional (required for AI) | *(empty)* | Google AI Studio API key. If unset, deterministic profiling & cleaning continue normally and the AI panel reports unconfigured status. |
+| `GEMINI_MODEL` | `python-service` | Optional | `gemini-3.5-flash-lite` | Gemini model ID used for recommendations and Q&A. |
+| `GEMINI_API_BASE_URL` | `python-service` | Optional | `https://generativelanguage.googleapis.com/v1beta` | Base URL for Gemini REST API. |
+| `AI_TIMEOUT_SECONDS` | `python-service` | Optional | `25` | HTTP timeout (2–60s) for Gemini API calls. |
+| `AI_SEND_SAMPLE_ROWS` | `python-service` | Optional | `true` | Sends up to 5 PII-redacted sample rows alongside column statistics. Set `false` to send schema & aggregate statistics only. |
+
+## AI Privacy & Security Safeguards
+
+- **Ownership & Authorization**: All AI endpoints enforce JWT authentication and dataset ownership (`datasetId` + authenticated user email).
+- **PII Redaction & Bounding**: Raw datasets are never uploaded to Gemini. Python computes bounded statistics (capped at 40 columns, deep string/outlier scan capped at 10,000 rows, max 5 sample rows) and redacts PII-sensitive columns (`email`, `phone`, `ssn`, `password`, `name`, etc.) as well as email/long-digit patterns.
+- **No Arbitrary Execution**: AI outputs are validated against a strict JSON schema (`responseSchema` + Pydantic) and allowlisted operations (`remove_duplicates`, `fill_missing`, `trim_whitespace`, `review_only`). Unknown columns or incompatible numeric strategies (e.g. `mean` on text) are stripped or downgraded to `review_only`. AI output can never execute SQL, shell commands, or Python code.
+- **Secret Protection**: `GEMINI_API_KEY` stays exclusively on `python-service`, is passed via request header (`x-goog-api-key`) rather than URL query parameters, and is never returned to the browser.
 
 ## Cleaning behavior
 
@@ -155,11 +198,12 @@ cd python-service
 python -m pytest -v
 ```
 
-Frontend production build:
+Frontend tests and production build:
 
 ```powershell
 cd frontend
 npm ci
+npm test
 npm run build
 ```
 
@@ -174,6 +218,7 @@ Run the end-to-end checks in `docs/VERIFICATION_STATUS.md` on the target machine
 
 ## Current limitations
 
+- AI features require a configured `GEMINI_API_KEY`; free-tier Gemini quotas (RPM/TPM/RPD) apply, and on the Gemini free tier prompts/statistics sent to Google AI Studio may be subject to Google's free-tier data usage terms (set `AI_SEND_SAMPLE_ROWS=false` or omit `GEMINI_API_KEY` for sensitive workloads).
 - No password reset, email verification, MFA, or admin/role console.
 - No durable cleaning-job/audit record yet; export is repeatable from the original and submitted options.
 - Quality scoring is intentionally simple and should be calibrated for each dataset domain.

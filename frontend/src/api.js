@@ -95,3 +95,18 @@ export async function downloadExport(exportId) {
   anchor.remove();
   URL.revokeObjectURL(url);
 }
+
+export async function getAiRecommendations(datasetId) {
+  return readResponse(await fetch(`${API}/datasets/${datasetId}/ai/recommendations`, {
+    method: 'POST',
+    headers: authHeaders()
+  }));
+}
+
+export async function askDatasetAi(datasetId, question) {
+  return readResponse(await fetch(`${API}/datasets/${datasetId}/ai/ask`, {
+    method: 'POST',
+    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ question })
+  }));
+}

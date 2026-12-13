@@ -5,14 +5,18 @@ import com.datadoctor.user.User;
 import com.datadoctor.user.UserRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.*;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.client.RestTemplate;
 import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestTemplate;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -156,9 +160,7 @@ public class DatasetController {
 
         Dataset dataset = ownedDataset(id, principal);
 
-        byte[] original = storageService.readOriginal(
-                dataset.getOriginalStoragePath()
-        );
+        byte[] original = readOriginalOrNotFound(dataset);
 
         return postMultipart(
                 "/internal/preview",
@@ -166,6 +168,93 @@ public class DatasetController {
                 dataset.getOriginalFilename(),
                 options,
                 null
+        );
+    }
+
+    public record AiQuestionRequest(
+            @NotBlank(message = "Question is required.")
+            @Size(max = 500, message = "Question must be 500 characters or fewer.")
+            String question) {}
+
+    // Generates AI-assisted quality insights and cleaning recommendations for an owned dataset.
+    @PostMapping("/datasets/{id}/ai/recommendations")
+    public Map<String, Object> aiRecommendations(
+            @PathVariable Long id,
+            Principal principal) throws IOException {
+
+        Dataset dataset = ownedDataset(id, principal);
+        byte[] original = readOriginalOrNotFound(dataset);
+
+        try {
+            ResponseEntity<Map> response = processingRestTemplate.postForEntity(
+                    processingUri("/internal/ai/analyze"),
+                    multipartWithFields(original, dataset.getOriginalFilename(), Map.of()),
+                    Map.class
+            );
+            @SuppressWarnings("unchecked")
+            Map<String, Object> body = response.getBody();
+            if (body != null) {
+                return body;
+            }
+        } catch (HttpStatusCodeException exception) {
+            if (exception.getStatusCode().is4xxClientError()) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "The processing service could not analyze the dataset for AI recommendations."
+                );
+            }
+        } catch (RestClientException ignored) {
+            // Fall through to graceful AI unavailable payload.
+        }
+
+        return aiUnavailableResponse(
+                "AI assistant is currently unreachable. Deterministic profiling and manual cleaning remain available.",
+                false
+        );
+    }
+
+    // Answers a natural-language question about an owned dataset's quality.
+    @PostMapping(
+            value = "/datasets/{id}/ai/ask",
+            consumes = MediaType.APPLICATION_JSON_VALUE
+    )
+    public Map<String, Object> aiAsk(
+            @PathVariable Long id,
+            @Valid @RequestBody AiQuestionRequest request,
+            Principal principal) throws IOException {
+
+        Dataset dataset = ownedDataset(id, principal);
+        byte[] original = readOriginalOrNotFound(dataset);
+
+        try {
+            ResponseEntity<Map> response = processingRestTemplate.postForEntity(
+                    processingUri("/internal/ai/ask"),
+                    multipartWithFields(
+                            original,
+                            dataset.getOriginalFilename(),
+                            Map.of("question", request.question().trim())
+                    ),
+                    Map.class
+            );
+            @SuppressWarnings("unchecked")
+            Map<String, Object> body = response.getBody();
+            if (body != null) {
+                return body;
+            }
+        } catch (HttpStatusCodeException exception) {
+            if (exception.getStatusCode().is4xxClientError()) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "The processing service could not process the question."
+                );
+            }
+        } catch (RestClientException ignored) {
+            // Fall through to graceful AI unavailable payload.
+        }
+
+        return aiUnavailableResponse(
+                "AI Q&A is currently unreachable. Deterministic profiling and manual cleaning remain available.",
+                true
         );
     }
 
@@ -200,9 +289,7 @@ public class DatasetController {
 
         String optionsJson = mapper.writeValueAsString(options);
 
-        byte[] original = storageService.readOriginal(
-                dataset.getOriginalStoragePath()
-        );
+        byte[] original = readOriginalOrNotFound(dataset);
 
         ResponseEntity<byte[]> processed = postMultipartBytes(
                 "/internal/export",
@@ -528,11 +615,40 @@ public class DatasetController {
         );
     }
 
-    private HttpEntity<MultiValueMap<String, Object>> multipart(
+    private byte[] readOriginalOrNotFound(Dataset dataset) throws IOException {
+        try {
+            return storageService.readOriginal(dataset.getOriginalStoragePath());
+        } catch (SecurityException exception) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Original dataset file is unavailable."
+            );
+        }
+    }
+
+    private Map<String, Object> aiUnavailableResponse(String message, boolean isQuestion) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("available", false);
+        payload.put("provider", "gemini");
+        payload.put("status", "unavailable");
+        payload.put("message", message);
+        if (isQuestion) {
+            payload.put("answer", null);
+            payload.put("referenced_columns", List.of());
+            payload.put("suggested_followups", List.of());
+        } else {
+            payload.put("summary", null);
+            payload.put("column_insights", List.of());
+            payload.put("anomalies", List.of());
+            payload.put("recommendations", List.of());
+        }
+        return payload;
+    }
+
+    private HttpEntity<MultiValueMap<String, Object>> multipartWithFields(
             byte[] bytes,
             String filename,
-            Map<String, Object> options,
-            String format) {
+            Map<String, String> fields) {
 
         ByteArrayResource resource = new ByteArrayResource(bytes) {
             @Override
@@ -542,7 +658,6 @@ public class DatasetController {
         };
 
         HttpHeaders partHeaders = new HttpHeaders();
-
         partHeaders.setContentType(
                 filename.toLowerCase().endsWith(".xlsx")
                         ? MediaType.parseMediaType(
@@ -550,7 +665,6 @@ public class DatasetController {
                         )
                         : MediaType.parseMediaType("text/csv")
         );
-
         partHeaders.setContentDisposition(
                 ContentDisposition.formData()
                         .name("file")
@@ -558,23 +672,30 @@ public class DatasetController {
                         .build()
         );
 
-        MultiValueMap<String, Object> body =
-                new LinkedMultiValueMap<>();
-
+        MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
         body.add("file", new HttpEntity<>(resource, partHeaders));
-
-        if (options != null) {
-            body.add("options", toJson(options));
-        }
-
-        if (format != null) {
-            body.add("output_format", format);
-        }
+        fields.forEach(body::add);
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.MULTIPART_FORM_DATA);
 
         return new HttpEntity<>(body, headers);
+    }
+
+    private HttpEntity<MultiValueMap<String, Object>> multipart(
+            byte[] bytes,
+            String filename,
+            Map<String, Object> options,
+            String format) {
+
+        Map<String, String> fields = new LinkedHashMap<>();
+        if (options != null) {
+            fields.put("options", toJson(options));
+        }
+        if (format != null) {
+            fields.put("output_format", format);
+        }
+        return multipartWithFields(bytes, filename, fields);
     }
 
     private String toJson(Map<String, Object> value) {
