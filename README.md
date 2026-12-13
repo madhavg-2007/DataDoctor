@@ -183,3 +183,39 @@ Run the end-to-end checks in `docs/VERIFICATION_STATUS.md` on the target machine
 ## License
 
 Add a license file before distributing this project publicly.
+
+## Render Deployment (Free Tier)
+
+DataDoctor is deployed on Render using the following services:
+
+- React + Vite frontend: https://datadoctor-frontend.onrender.com
+- Spring Boot API: https://datadoctor-java-api.onrender.com
+- Python FastAPI processing service: https://datadoctor-hoyc.onrender.com
+- MySQL database: External TiDB Cloud Starter instance.
+
+### File Storage Configuration
+
+The Java backend supports configurable file storage through:
+
+`APP_STORAGE_ROOT`
+
+For the current Render deployment, this is configured as:
+
+`/tmp/datadoctor-storage`
+
+This directory is temporary and is not backed by persistent storage.
+
+**Important free-tier limitations:**
+
+- Render free services may spin down after inactivity.
+- Temporary files may be lost when an instance restarts or a new deployment occurs.
+- Original uploaded datasets and generated exports stored in `/tmp` are not guaranteed to survive restarts or redeployments.
+- Database records may remain in the external MySQL database even if their associated files have been lost.
+- Previously generated download links may therefore stop working after a restart.
+
+### Production Storage Recommendation
+
+For durable file storage, configure an external object storage provider such as Amazon S3, Cloudinary, or another compatible storage service.
+
+Until persistent storage is implemented, users should download and retain their original datasets and cleaned exports locally.
+
